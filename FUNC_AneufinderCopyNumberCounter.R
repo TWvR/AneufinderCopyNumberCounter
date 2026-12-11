@@ -1,4 +1,4 @@
-###-------------AneufinderCopyNumberCounter---------
+###-------------AneufinderCopyNumberCounter------###
 
 #----Thomas van Ravesteyn
 #----Kops Group
@@ -7,13 +7,13 @@
 
 AneufinderCopyNumberCounter <- function(sampleIDs){
   
-  ###-----Required packages-------------------------
+  ###-----Required packages----------------------###
   require("tidyr")
   require("ggplot2")
   require("AneuFinder")
   require("openxlsx")
 
-  ### Run Aneufinder Copy Number Counter --------------
+  ###--------------------------------------------###
   message("=== Run Aneufinder Copy Number Counter ===")
 
   #check if output folder exists, if not it wil create a new output folder
@@ -340,9 +340,106 @@ AneufinderCopyNumberCounter <- function(sampleIDs){
       my_alterations[[sample]][[my_model]]  <- chr_list
     }
     
+    #save my alterations for current sample as R data object
+    my_set <- my_alterations[[sample]]
+    save(my_set, list = "my_alterations", file = paste0(output_dir,"/",Sys.Date(),"_" , sample ,"_alterations per cell_", file_end, ".Rdata"))
+    rm(my_set)
+    
+    
+# CREATE ABSENCE/PRESENCE CNA MATRIX PER SAMPLE
+    
+    cna_matrix_list <- list()
+    
+    # Loop over all models (cells)
+    for (my_model in my_files) {
+      
+      chr_values <- c()
+      
+      # Loop over all chromosomes
+      for (my_chr in my_chromosomes) {
+        
+        entry <- my_alterations[[sample]][[my_model]][[my_chr]]
+        
+        # classify CNA: loss = -1, neutral = 0, gain = +1
+        value <- 0
+        
+        if (entry$chr_whole_loss == 1 | entry$chr_partial_loss == 1) {
+          value <- -1
+        } else if (entry$chr_whole_gain == 1 | entry$chr_partial_gain == 1) {
+          value <- +1
+        }
+        chr_values <- c(chr_values, value)
+      }
+      
+      names(chr_values) <- my_chromosomes
+      cna_matrix_list[[my_model]] <- chr_values
+    }
+    
+    CNA_chr_matrix <- as.data.frame(do.call(rbind, cna_matrix_list))
+    rownames(CNA_chr_matrix) <- my_files
+    
+    # ----------------------------------------------------
+    # SAVE THE PER-CHROMOSOME MATRIX TO EXCEL
+    # ----------------------------------------------------
+    
+    write.xlsx(
+      CNA_chr_matrix,
+      file = paste0(
+        output_dir, "/",
+        Sys.Date(), "_", sample, "_CNA_chr_matrix_",
+        "resolution=", resolution, "_", file_end, ".xlsx"
+      ),
+      row.names = TRUE
+    )
+    
+    
+    ###############################################################
+    ### CREATE TRUE COPY-NUMBER MATRIX PER SAMPLE
+    ###############################################################
+    
+    cn_matrix_list <- list()
+    
+    for (my_model in my_files) {
+      
+      chr_values <- c()
+      
+      # Loop over all chromosome arms
+      for (my_chr in my_chromosomes) {
+        
+        entry <- my_alterations[[sample]][[my_model]][[my_chr]]
+        
+        # extract the arm-level copy number
+        # take the first segment CN (your model already merges segments)
+        if (!is.null(entry$segment_cn) && length(entry$segment_cn) > 0) {
+          cn_val <- entry$segment_cn[1]
+        } else {
+          cn_val <- NA   # missing or absent
+        }
+        
+        chr_values <- c(chr_values, cn_val)
+      }
+      
+      names(chr_values) <- my_chromosomes
+      cn_matrix_list[[my_model]] <- chr_values
+    }
+    
+    CN_chr_matrix <- as.data.frame(do.call(rbind, cn_matrix_list))
+    rownames(CN_chr_matrix) <- my_files    
+    
+    
+    write.xlsx(
+      CN_chr_matrix,
+      file = paste0(
+        output_dir, "/",
+        Sys.Date(), "_", sample, "_CN_chr_matrix_",
+        "resolution=", resolution, "_", file_end, ".xlsx"
+      ),
+      row.names = TRUE
+    )
+    
 # Calculate total number of CNA per cell -----------------------------
     
-    #if resolution is set to chr-arm, CNAs will be count at chromosome-arm resolution as well)
+    #if resolution is set to chr-arm, CNAs will be count at chromosome-arm resolution aswell)
     #create empty dataframe to collect data
     CNA_totals <- data.frame()
 
@@ -378,7 +475,7 @@ AneufinderCopyNumberCounter <- function(sampleIDs){
     
     #write dataframe to excel file
     #save CNA overview as sample xlsx file -- CNA summary list
-    write.xlsx(CNA_totals, file = paste0(output_dir,"/",Sys.Date(),"_" , sample ,"_CNA-counts-per-Cell_", file_end, ".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
+    write.xlsx(CNA_totals, file = paste0(output_dir,"/",Sys.Date(),"_" , sample ,"_CNA-counts per cell_", "resolution=" ,resolution,"_", file_end, ".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
     
    
 
@@ -422,7 +519,7 @@ AneufinderCopyNumberCounter <- function(sampleIDs){
     my_alterations_sum[[sample]]$CNA_overview <- CNA_overview
     
     #save CNA overview as sample xlsx file -- CNA summary list
-    write.xlsx(CNA_overview, file = paste0(output_dir,"/",Sys.Date(),"_" , sample ,"_CNA-counts-per-Chr_", file_end, ".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = FALSE, append = FALSE, showNA = FALSE)
+    write.xlsx(CNA_overview, file = paste0(output_dir,"/",Sys.Date(),"_" , sample ,"_CNA-overview_", file_end, ".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = FALSE, append = FALSE, showNA = FALSE)
    
     #Append CNA counts for current sample -- CNA summary table
     my_alterations_sum_table <- rbind(my_alterations_sum_table, sample_counts)
@@ -458,23 +555,23 @@ AneufinderCopyNumberCounter <- function(sampleIDs){
   
   #Write CNA summary table to single excel
   message("=== Save CNA Summary table to .xlsx ===")
-  write.xlsx(my_alterations_sum_table, file = paste0(output_dir,"/",Sys.Date(),"_" , "All-CNA-freq_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
+  write.xlsx(my_alterations_sum_table, file = paste0(output_dir,"/",Sys.Date(),"_" , "All_CNA-overview_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
 
   #Write CNA summary table containing only whole gains
   all_w_gains <- my_alterations_sum_table[,colnames(my_alterations_sum_table)[c(grep("whole_gain",colnames(my_alterations_sum_table)))]]
-  write.xlsx(all_w_gains, file = paste0(output_dir,"/",Sys.Date(),"_" , "Whole-gains-freq_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
+  write.xlsx(all_w_gains, file = paste0(output_dir,"/",Sys.Date(),"_" , "All_whole_gains_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
   
   #Write CNA summary table containing only whole losses
   all_w_losses <- my_alterations_sum_table[,colnames(my_alterations_sum_table)[c(grep("whole_loss",colnames(my_alterations_sum_table)))]]
-  write.xlsx(all_w_losses, file = paste0(output_dir,"/",Sys.Date(),"_" , "Whole-losses-freq_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
+  write.xlsx(all_w_losses, file = paste0(output_dir,"/",Sys.Date(),"_" , "All_whole_losses_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
   
   #Write CNA summary table containing only partial gains
   all_p_gains <- my_alterations_sum_table[,colnames(my_alterations_sum_table)[c(grep("partial_gain",colnames(my_alterations_sum_table)))]]
-  write.xlsx(all_p_gains, file = paste0(output_dir,"/",Sys.Date(),"_" , "Partial-gains-freq_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
+  write.xlsx(all_p_gains, file = paste0(output_dir,"/",Sys.Date(),"_" , "All_partial_gains_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
   
   #Write CNA summary table containing only partial losses
   all_p_losses <- my_alterations_sum_table[,colnames(my_alterations_sum_table)[c(grep("partial_loss",colnames(my_alterations_sum_table)))]]
-  write.xlsx(all_p_losses, file = paste0(output_dir,"/",Sys.Date(),"_" , "Partial-losses-freq_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
+  write.xlsx(all_p_losses, file = paste0(output_dir,"/",Sys.Date(),"_" , "All_partial_losses_", file_end,".xlsx") , sheetName = "Sheet1", col.names = TRUE, row.names = TRUE, append = FALSE, showNA = FALSE)
   
   
   
@@ -509,7 +606,7 @@ AneufinderCopyNumberCounter <- function(sampleIDs){
                c(paste0("- Autosome copy number baseline = ",chr_n)),
                c(paste0("- Chr X copy number baseline = ",chrX_n)),
                c(paste0("- Minimum segment size = ",segment_min_size))),
-    c(paste0(output_dir,"/",Sys.Date(),"_CNA-Counting-parameters_", file_end,".txt")))
+    c(paste0(output_dir,"_CNA-Counting-parameters_", file_end,".txt")))
   
   message("=== AneufinderCopyNumber script has finished ===")
 }
